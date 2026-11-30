@@ -29,6 +29,7 @@ flutter:
     - assets/
     - assets/avatar/
     - assets/3D_models/
+    - assets/backgrounds/
 flutter_launcher_icons:
   android: true
   ios: false
