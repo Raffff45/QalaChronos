@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  audioplayers: ^6.8.1
   flutter_map: ^8.3.2
   geolocator: ^14.1.2
   latlong2: ^0.10.1
@@ -30,6 +31,8 @@ flutter:
     - assets/avatar/
     - assets/3D_models/
     - assets/backgrounds/
+    - assets/audio/ru/
+
 flutter_launcher_icons:
   android: true
   ios: false
