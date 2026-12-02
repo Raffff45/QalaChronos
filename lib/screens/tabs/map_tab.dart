@@ -11,15 +11,17 @@ import '../../core/routes.dart';
 import '../../data/landmark.dart';
 import '../../data/landmarks.dart';
 import '../../state/app_scope.dart';
+import '../../services/route_service.dart';
 import '../../widgets/landmark_avatar.dart';
 
 /// Карта Алматы с метками архитектурных объектов, положением пользователя
 /// и подсказкой, если плитки карты не загрузились (нет интернета).
 /// [showTitle] = false, когда экран открыт отдельно и заголовок уже есть в AppBar.
 class MapTab extends StatefulWidget {
-  const MapTab({super.key, this.showTitle = true});
+  const MapTab({super.key, this.showTitle = true, this.routeStops = const []});
 
   final bool showTitle;
+  final List<Landmark> routeStops;
 
   @override
   State<MapTab> createState() => _MapTabState();
@@ -37,6 +39,72 @@ class _MapTabState extends State<MapTab> {
 
   final _controller = MapController();
   String? _selectedId = landmarks.isEmpty ? null : landmarks.first.id;
+  List<Landmark> _tourStops = const [];
+  RouteMode _mode = RouteMode.walking;
+  RoadRoute? _route;
+  bool _routing = false;
+  int _routeEpoch = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _tourStops = List.unmodifiable(widget.routeStops);
+    if (_tourStops.isNotEmpty) _selectedId = _tourStops.last.id;
+  }
+
+  void _clearRoute() {
+    _routeEpoch++;
+    _route = null;
+    _routing = false;
+  }
+
+  void _changeMode(RouteMode mode) {
+    if (_mode == mode) return;
+    setState(() {
+      _mode = mode;
+      _clearRoute();
+    });
+  }
+
+  Future<void> _buildRoute() async {
+    final selected = _selected;
+    if (selected == null || _locating || _routing) return;
+    final stops = _tourStops.isEmpty ? [selected] : _tourStops;
+    final mode = _mode;
+    final epoch = ++_routeEpoch;
+    final t = AppScope.read(context).t;
+    setState(() {
+      _route = null;
+      _routing = true;
+    });
+    try {
+      final origin = await _goToMe(center: false);
+      if (!mounted || epoch != _routeEpoch || origin == null) return;
+      final route = await RouteService.build(
+        origin: origin,
+        stops: [for (final l in stops) LatLng(l.lat, l.lng)],
+        mode: mode,
+      );
+      if (!mounted || epoch != _routeEpoch) return;
+      setState(() => _route = route);
+      final height = context.size?.height ?? 600.0;
+      final bottomPadding = (height * 0.42).clamp(60.0, 280.0).toDouble();
+      _controller.fitCamera(CameraFit.coordinates(
+        coordinates: [origin, ...route.points, for (final l in stops) LatLng(l.lat, l.lng)],
+        padding: EdgeInsets.fromLTRB(32, 65, 32, bottomPadding),
+        maxZoom: 17,
+      ));
+    } catch (_) {
+      if (!mounted || epoch != _routeEpoch) return;
+      _toast(t(
+        'Не удалось построить маршрут. Проверьте интернет или выберите другой способ передвижения.',
+        'Маршрут құру мүмкін болмады. Интернетті тексеріңіз немесе басқа қозғалыс тәсілін таңдаңыз.',
+        'Could not build a route. Check the internet or try another travel mode.',
+      ));
+    } finally {
+      if (mounted && epoch == _routeEpoch) setState(() => _routing = false);
+    }
+  }
 
   // Геолокация пользователя
   LatLng? _me;
@@ -62,7 +130,11 @@ class _MapTabState extends State<MapTab> {
   }
 
   void _select(Landmark l) {
-    setState(() => _selectedId = l.id);
+    setState(() {
+      _selectedId = l.id;
+      _tourStops = const [];
+      _clearRoute();
+    });
     _moveTo(LatLng(l.lat, l.lng));
   }
 
@@ -94,8 +166,8 @@ class _MapTabState extends State<MapTab> {
 
   /// Определяет положение пользователя, ставит на карту синюю точку
   /// и дальше обновляет её, пока открыта карта.
-  Future<void> _goToMe() async {
-    if (_locating) return;
+  Future<LatLng?> _goToMe({bool center = true}) async {
+    if (_locating || !mounted) return null;
     final t = AppScope.read(context).t;
     setState(() => _locating = true);
     try {
@@ -109,10 +181,12 @@ class _MapTabState extends State<MapTab> {
           actionLabel: t('Настройки', 'Баптаулар', 'Settings'),
           action: Geolocator.openLocationSettings,
         );
-        return;
+        return null;
       }
 
+      if (!mounted) return null;
       var permission = await Geolocator.checkPermission();
+      if (!mounted) return null;
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
@@ -122,7 +196,7 @@ class _MapTabState extends State<MapTab> {
           'Геолокацияға рұқсат жоқ.',
           'Location permission was denied.',
         ));
-        return;
+        return null;
       }
       if (permission == LocationPermission.deniedForever) {
         _toast(
@@ -134,32 +208,36 @@ class _MapTabState extends State<MapTab> {
           actionLabel: t('Настройки', 'Баптаулар', 'Settings'),
           action: Geolocator.openAppSettings,
         );
-        return;
+        return null;
       }
 
+      if (!mounted) return null;
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
           timeLimit: Duration(seconds: 15),
         ),
       );
-      if (!mounted) return;
+      if (!mounted) return null;
       final me = LatLng(pos.latitude, pos.longitude);
       setState(() => _me = me);
-      _moveTo(me);
+      if (center) _moveTo(me);
       _startStream();
+      return me;
     } on TimeoutException {
       _toast(t(
         'Не удалось определить местоположение. Выйдите на открытое место и повторите.',
         'Орналасқан жерді анықтау мүмкін болмады. Ашық жерге шығып, қайталаңыз.',
         'Could not get your location. Try again outdoors.',
       ));
+      return null;
     } catch (_) {
       _toast(t(
         'Не удалось определить местоположение.',
         'Орналасқан жерді анықтау мүмкін болмады.',
         'Could not get your location.',
       ));
+      return null;
     } finally {
       if (mounted) setState(() => _locating = false);
     }
@@ -224,6 +302,18 @@ class _MapTabState extends State<MapTab> {
                   });
                 },
               ),
+              if (_route != null)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: _route!.points,
+                      color: const Color(0xFF247BEE),
+                      strokeWidth: 6,
+                      borderStrokeWidth: 2,
+                      borderColor: Colors.white,
+                    ),
+                  ],
+                ),
               if (_me != null)
                 MarkerLayer(
                   markers: [
@@ -255,6 +345,14 @@ class _MapTabState extends State<MapTab> {
               RichAttributionWidget(
                 alignment: AttributionAlignment.bottomRight,
                 attributions: [
+                  if (_route != null)
+                    TextSourceAttribution(
+                      'Valhalla / FOSSGIS',
+                      onTap: () => launchUrl(
+                        Uri.parse('https://valhalla.openstreetmap.de'),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                    ),
                   TextSourceAttribution(
                     'OpenStreetMap contributors',
                     onTap: () => launchUrl(
@@ -278,7 +376,7 @@ class _MapTabState extends State<MapTab> {
         // Нет интернета / плитки не загрузились
         if (_tilesFailed)
           Positioned(
-            top: topInset + (widget.showTitle ? 64 : 12),
+            top: topInset + 70,
             left: 16,
             right: 16,
             child: Align(
@@ -301,11 +399,11 @@ class _MapTabState extends State<MapTab> {
         // Кнопка «Где я»
         Positioned(
           right: 16,
-          bottom: 140,
+          top: topInset + 12,
           child: _RoundButton(
             icon: Icons.my_location,
-            loading: _locating,
-            onTap: _goToMe,
+            loading: _locating || _routing,
+            onTap: () { if (!_routing) _goToMe(); },
           ),
         ),
 
@@ -319,10 +417,87 @@ class _MapTabState extends State<MapTab> {
               alignment: Alignment.bottomCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-                child: _SelectedCard(
-                  landmark: selected,
-                  lang: state.lang,
-                  onTap: () => openLandmark(context, selected),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _SelectedCard(
+                      landmark: selected,
+                      lang: state.lang,
+                      onTap: () => openLandmark(context, selected),
+                    ),
+                    const SizedBox(height: 8),
+                    Material(
+                      color: darkBg.withValues(alpha: 0.96),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: BorderSide(color: gold.withValues(alpha: 0.45)),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_tourStops.isNotEmpty)
+                              Text(t(
+                                'Остановок: ${_tourStops.length}',
+                                'Экскурсия: ${_tourStops.length} аялдама',
+                                'Tour: ${_tourStops.length} stops',
+                              ), style: const TextStyle(color: gold)),
+                            Row(children: [
+                              Expanded(child: ChoiceChip(
+                                label: Text(t('Пешком', 'Жаяу', 'Walk')),
+                                avatar: const Icon(Icons.directions_walk, size: 18),
+                                selected: _mode == RouteMode.walking,
+                                onSelected: _routing ? null : (_) => _changeMode(RouteMode.walking),
+                              )),
+                              const SizedBox(width: 8),
+                              Expanded(child: ChoiceChip(
+                                label: Text(t('На авто', 'Көлікпен', 'Drive')),
+                                avatar: const Icon(Icons.directions_car, size: 18),
+                                selected: _mode == RouteMode.driving,
+                                onSelected: _routing ? null : (_) => _changeMode(RouteMode.driving),
+                              )),
+                            ]),
+                            if (_route != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                t('Расстояние и время: ', 'Қашықтық пен уақыт: ', 'Distance and time: ') +
+                                '${_route!.km.toStringAsFixed(1)} ${t('км', 'км', 'km')} · ~${(_route!.seconds / 60).ceil()} ${t('мин', 'мин', 'min')}',
+                                style: const TextStyle(color: gold, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                            const SizedBox(height: 4),
+                            Row(children: [
+                              Expanded(child: FilledButton.icon(
+                                style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: darkBg),
+                                onPressed: _routing || _locating ? null : _buildRoute,
+                                icon: _routing
+                                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                                    : const Icon(Icons.route_outlined),
+                                label: Text(_routing
+                                    ? t('Расчёт…', 'Есептелуде…', 'Calculating…')
+                                    : _route == null
+                                        ? t('Построить маршрут', 'Маршрут құру', 'Build route')
+                                        : t('Перестроить', 'Қайта құру', 'Recalculate')),
+                              )),
+                              if (_route != null || _routing)
+                                IconButton(
+                                  tooltip: t('Убрать маршрут', 'Маршрутты өшіру', 'Clear route'),
+                                  onPressed: () => setState(_clearRoute),
+                                  icon: const Icon(Icons.close, color: gold),
+                                ),
+                            ]),
+                            Text(t(
+                              'Для расчёта GPS-координаты передаются Valhalla.',
+                              'Есептеу үшін GPS координаттары Valhalla қызметіне жіберіледі.',
+                              'GPS coordinates are sent to Valhalla for routing.',
+                            ), style: TextStyle(fontSize: 10, color: Colors.white.withValues(alpha: 0.65))),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

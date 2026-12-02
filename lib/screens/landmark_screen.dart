@@ -10,6 +10,7 @@ import '../state/app_scope.dart';
 import '../state/quiz_store.dart';
 import '../widgets/landmark_avatar.dart';
 import '../widgets/landmark_background.dart';
+import '../widgets/landmark_reviews.dart';
 import '../widgets/wide_button.dart';
 import 'quiz_screen.dart';
 
@@ -245,6 +246,8 @@ class _LandmarkScreenState extends State<LandmarkScreen> {
                       );
                     },
                   ),
+                  const SizedBox(height: 24),
+                  LandmarkReviews(key: ValueKey(_l.id), landmarkId: _l.id),
                 ],
               ),
             ),

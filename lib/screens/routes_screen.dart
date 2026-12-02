@@ -8,6 +8,7 @@ import '../widgets/landmark_avatar.dart';
 import '../widgets/landmark_card.dart';
 import '../widgets/page_list.dart';
 import '../widgets/section_title.dart';
+import 'tabs/map_tab.dart';
 
 /// Исторический маршрут.
 /// Длина и время ориентировочные: считаются по прямым между объектами
@@ -255,6 +256,18 @@ class _WalkScreen extends StatelessWidget {
                 'Distance and time are approximate.',
               ),
               style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: darkBg),
+              icon: const Icon(Icons.route_outlined),
+              label: Text(t('Маршрут от моего местоположения', 'Менің орналасқан жерімнен маршрут', 'Route from my location')),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => Scaffold(
+                  appBar: AppBar(title: Text(walk.names[state.lang])),
+                  body: SafeArea(child: MapTab(showTitle: false, routeStops: stops)),
+                )),
+              ),
             ),
             for (int i = 0; i < stops.length; i++)
               Row(

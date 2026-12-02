@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../core/app_theme.dart';
 import '../state/app_scope.dart';
-import 'main_shell.dart';
+import 'auth_gate.dart';
 
 class OnboardingScreen extends StatefulWidget {
   /// [replay] = true, когда экран открыт из профиля: после прохождения закрываем.
@@ -30,6 +30,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   final _controller = PageController();
   int _page = 0;
+  bool _finishing = false;
 
   bool get _isLast => _page == _pages.length - 1;
 
@@ -49,6 +50,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   void _finish() {
+    if (_finishing) return;
+    _finishing = true;
     AppScope.read(context).finishIntro();
     if (widget.replay) {
       Navigator.pop(context);
@@ -56,10 +59,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       Navigator.pushAndRemoveUntil(
         context,
         PageRouteBuilder(
-          transitionDuration: const Duration(milliseconds: 500),
-          pageBuilder: (_, __, ___) => const MainShell(),
-          transitionsBuilder: (_, animation, __, child) =>
-              FadeTransition(opacity: animation, child: child),
+          transitionDuration: MediaQuery.of(context).disableAnimations
+              ? Duration.zero : const Duration(milliseconds: 850),
+          pageBuilder: (_, __, ___) => const AuthGate(),
+          transitionsBuilder: (_, animation, __, child) {
+            final motion = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+            return FadeTransition(
+              opacity: motion,
+              child: SlideTransition(
+                position: motion.drive(Tween<Offset>(begin: const Offset(0, 0.055), end: Offset.zero)),
+                child: ScaleTransition(
+                  scale: motion.drive(Tween<double>(begin: 0.97, end: 1)),
+                  child: child,
+                ),
+              ),
+            );
+          },
         ),
         (_) => false,
       );
