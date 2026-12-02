@@ -35,6 +35,7 @@ flutter:
     - assets/audio/ru/
     - assets/audio/en/
     - assets/audio/kk/
+    - assets/rewards/
 
 flutter_launcher_icons:
   android: true

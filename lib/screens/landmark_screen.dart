@@ -1,3 +1,4 @@
+import '../widgets/visit_checkin.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -247,6 +248,8 @@ class _LandmarkScreenState extends State<LandmarkScreen> {
                     },
                   ),
                   const SizedBox(height: 24),
+                  VisitCheckIn(key: ValueKey('visit_${_l.id}'), landmark: _l),
+                  const SizedBox(height: 16),
                   LandmarkReviews(key: ValueKey(_l.id), landmarkId: _l.id),
                 ],
               ),

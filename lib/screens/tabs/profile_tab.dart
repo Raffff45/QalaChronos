@@ -1,3 +1,4 @@
+import '../community_screen.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -28,6 +29,11 @@ class ProfileTab extends StatelessWidget {
     return PageList(children: [
       SectionTitle(t('Профиль', 'Профиль', 'Profile')),
       const _AccountCard(),
+      FilledButton.icon(
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CommunityScreen())),
+        icon: const Icon(Icons.emoji_events_outlined),
+        label: Text(t('Уровни, топ и награды', 'Деңгейлер, рейтинг және сыйлықтар', 'Levels, ranking and rewards')),
+      ),
       SectionTitle(t('Изученные здания', 'Зерттелген ғимараттар', 'Explored landmarks')),
       Text('$seenCount / ${landmarks.length}'),
       LinearProgressIndicator(value: seenCount / landmarks.length),

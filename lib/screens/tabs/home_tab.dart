@@ -1,3 +1,4 @@
+import '../community_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -36,6 +37,14 @@ class HomeTab extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 children: [
                   _Header(height: headerHeight),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CommunityScreen())),
+                      icon: const Icon(Icons.emoji_events_outlined),
+                      label: Text(t('Рейтинг и награды', 'Рейтинг және сыйлықтар', 'Ranking and rewards')),
+                    ),
+                  ),
 
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),

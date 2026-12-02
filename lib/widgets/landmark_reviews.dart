@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -17,7 +20,7 @@ class LandmarkReviews extends StatefulWidget {
 
 class _LandmarkReviewsState extends State<LandmarkReviews> {
   static const _table = 'landmark_reviews';
-  static const _fields = 'user_id,rating,body,author_name,updated_at';
+  static const _fields = 'user_id,rating,body,author_name,updated_at,photo_path';
   static const _pageSize = 20;
   List<Map<String, dynamic>> _rows = [];
   Map<String, dynamic>? _mine;
@@ -110,19 +113,37 @@ class _LandmarkReviewsState extends State<LandmarkReviews> {
     );
     if (!mounted || draft == null || _uid != uid || widget.landmarkId != id) return;
     setState(() => _busy = true);
+    String? uploaded;
+    final oldPhoto = _mine?['photo_path'] as String?;
+    bool saved = false;
     try {
+      String? photo = draft.removePhoto ? null : oldPhoto;
+      if (draft.photo != null) {
+        final path = '$uid/$id/${DateTime.now().microsecondsSinceEpoch}.png';
+        await _client.storage.from('qala-review-photos').uploadBinary(path, draft.photo!, fileOptions: const FileOptions(contentType: 'image/png', upsert: false));
+        uploaded = path;
+        photo = path;
+      }
+      if (_uid != uid) throw StateError('Account changed');
       if (editing) {
-        await _client.from(_table).update({'rating': draft.rating, 'body': draft.body})
+        await _client.from(_table).update({'rating': draft.rating, 'body': draft.body, 'photo_path': photo})
             .eq('landmark_id', id).eq('user_id', uid).select('user_id').single();
       } else {
         await _client.from(_table).insert({
-          'landmark_id': id, 'user_id': uid, 'rating': draft.rating, 'body': draft.body,
+          'landmark_id': id, 'user_id': uid, 'rating': draft.rating, 'body': draft.body, 'photo_path': photo,
         });
+      }
+      saved = true;
+      if (oldPhoto != null && oldPhoto != photo) {
+        try { await _client.storage.from('qala-review-photos').remove([oldPhoto]); } catch (_) {}
       }
       if (!mounted || _uid != uid || widget.landmarkId != id) return;
       _message(t('Отзыв сохранён', 'Пікір сақталды', 'Review saved'));
       await _load();
     } catch (error) {
+      if (!saved && uploaded != null) {
+        try { await _client.storage.from('qala-review-photos').remove([uploaded]); } catch (_) {}
+      }
       debugPrint('Review save failed: ${error.runtimeType}');
       if (mounted && _uid == uid && widget.landmarkId == id) {
         _message(t('Не удалось сохранить отзыв. Обновите список и попробуйте снова.',
@@ -150,7 +171,9 @@ class _LandmarkReviewsState extends State<LandmarkReviews> {
     if (!mounted || confirmed != true || _uid != uid || widget.landmarkId != id) return;
     setState(() => _busy = true);
     try {
+      final oldPhoto = _mine?['photo_path'] as String?;
       await _client.from(_table).delete().eq('landmark_id', id).eq('user_id', uid);
+      if (oldPhoto != null) { try { await _client.storage.from('qala-review-photos').remove([oldPhoto]); } catch (_) {} }
       if (mounted && _uid == uid && widget.landmarkId == id) await _load();
     } catch (error) {
       debugPrint('Review delete failed: ${error.runtimeType}');
@@ -185,6 +208,7 @@ class _LandmarkReviewsState extends State<LandmarkReviews> {
         _Stars(rating: (row['rating'] as num).toInt()),
         const SizedBox(height: 8),
         Text(row['body'] as String, style: const TextStyle(height: 1.4)),
+        if (row['photo_path'] is String) Padding(padding: const EdgeInsets.only(top: 12), child: _ReviewPhoto(key: ValueKey(row['photo_path']), path: row['photo_path'] as String)),
       ]),
     );
   }
@@ -246,7 +270,9 @@ class _Stars extends StatelessWidget {
 }
 
 class _ReviewDraft {
-  const _ReviewDraft(this.rating, this.body);
+  const _ReviewDraft(this.rating, this.body, this.photo, this.removePhoto);
+  final Uint8List? photo;
+  final bool removePhoto;
   final int rating;
   final String body;
 }
@@ -263,6 +289,30 @@ class _ReviewDialogState extends State<_ReviewDialog> {
   final _form = GlobalKey<FormState>();
   late final TextEditingController _body;
   late int _rating;
+  Uint8List? _photo;
+  bool _removePhoto = false, _picking = false;
+  Future<void> _pickPhoto() async {
+    final t = widget.t;
+    setState(() => _picking = true);
+    try {
+      final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1200, maxHeight: 1200, imageQuality: 85);
+      if (file == null || !mounted) return;
+      if (await file.length() > 15 * 1024 * 1024) throw StateError('File too large');
+      final codec = await ui.instantiateImageCodec(await file.readAsBytes(), targetWidth: 1000, allowUpscaling: false);
+      Uint8List bytes;
+      try {
+        final frame = await codec.getNextFrame();
+        try {
+          final data = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+          if (data == null) throw StateError('Invalid photo');
+          bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+        } finally { frame.image.dispose(); }
+      } finally { codec.dispose(); }
+      if (bytes.length > 5 * 1024 * 1024) throw StateError('File too large');
+      if (mounted) setState(() { _photo = bytes; _removePhoto = false; });
+    } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('Не удалось обработать фото (до 5 МБ после обработки).','Фото өңделмеді (өңдеуден кейін 5 МБ дейін).','Could not process image (max 5 MB after processing).')))); }
+    finally { if (mounted) setState(() => _picking = false); }
+  }
   @override
   void initState() {
     super.initState();
@@ -294,16 +344,43 @@ class _ReviewDialogState extends State<_ReviewDialog> {
             if (text.runes.length > 1000) return t('Не более 1000 символов', '1000 таңбадан аспауы керек', 'Maximum 1000 characters');
             return null;
           }),
+        if (_photo != null) Image.memory(_photo!,height:140,fit:BoxFit.contain)
+        else if (!_removePhoto && widget.existing?['photo_path'] is String) _ReviewPhoto(path:widget.existing!['photo_path'] as String),
+        OutlinedButton.icon(onPressed:_picking?null:_pickPhoto,icon:const Icon(Icons.add_a_photo_outlined),label:Text(t('Добавить / заменить фото','Фото қосу / ауыстыру','Add / replace photo'))),
+        if (_photo != null || (!_removePhoto && widget.existing?['photo_path'] is String)) TextButton(onPressed:_picking?null:()=>setState((){_photo=null;_removePhoto=true;}),child:Text(t('Убрать фото','Фотоны алып тастау','Remove photo'))),
+        if (_picking) const LinearProgressIndicator(),
+        Text(t('Фото увидят другие зарегистрированные пользователи.','Фотоны басқа тіркелген пайдаланушылар көреді.','Other registered users can see the photo.')),
         Text(t('Имя профиля и отзыв увидят другие пользователи.', 'Профиль атыңыз бен пікіріңізді басқа пайдаланушылар көреді.', 'Other users can see your profile name and review.'),
             style: const TextStyle(color: Colors.white70, fontSize: 12)),
       ]))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(t('Отмена', 'Бас тарту', 'Cancel'))),
-        FilledButton(onPressed: _rating == 0 ? null : () {
+        FilledButton(onPressed: _rating == 0 || _picking ? null : () {
           if (_form.currentState?.validate() != true) return;
-          Navigator.pop(context, _ReviewDraft(_rating, _body.text.trim()));
+          Navigator.pop(context, _ReviewDraft(_rating, _body.text.trim(), _photo, _removePhoto));
         }, child: Text(t('Сохранить', 'Сақтау', 'Save'))),
       ],
     );
   }
+}
+
+class _ReviewPhoto extends StatefulWidget {
+  const _ReviewPhoto({super.key,required this.path});
+  final String path;
+  @override
+  State<_ReviewPhoto> createState()=>_ReviewPhotoState();
+}
+class _ReviewPhotoState extends State<_ReviewPhoto> {
+  late Future<Uint8List> _bytes;
+  @override
+  void initState(){super.initState();_load();}
+  @override
+  void didUpdateWidget(covariant _ReviewPhoto old){super.didUpdateWidget(old);if(old.path!=widget.path)_load();}
+  void _load(){_bytes=Supabase.instance.client.storage.from('qala-review-photos').download(widget.path);}
+  @override
+  Widget build(BuildContext context)=>FutureBuilder<Uint8List>(future:_bytes,builder:(context,snapshot){
+    if(snapshot.hasError)return TextButton.icon(onPressed:()=>setState(_load),icon:const Icon(Icons.refresh),label:Text(AppScope.of(context).t('Повторить загрузку фото','Фотоны қайта жүктеу','Retry photo')));
+    if(!snapshot.hasData)return const LinearProgressIndicator(minHeight:2);
+    return ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.memory(snapshot.data!,height:200,width:double.infinity,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)));
+  });
 }
