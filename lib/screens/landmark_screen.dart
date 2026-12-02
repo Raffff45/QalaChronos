@@ -163,16 +163,6 @@ class _LandmarkScreenState extends State<LandmarkScreen> {
                               onTap: () => openArchitecture(context, _l),
                             ),
                           ),
-                          if (_l.hasThenNow) ...[
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _ActionTile(
-                                icon: Icons.history,
-                                label: t('Раньше и сейчас', 'Бұрын және қазір', 'Then and now'),
-                                onTap: () => openTimeMachine(context),
-                              ),
-                            ),
-                          ],
                           const SizedBox(width: 10),
                           Expanded(
                             child: _ActionTile(
@@ -200,6 +190,13 @@ class _LandmarkScreenState extends State<LandmarkScreen> {
                         ],
                       );
                     },
+                  ),
+
+                  const SizedBox(height: 12),
+                  _ActionTile(
+                    icon: Icons.history,
+                    label: t('Машина времени', 'Уақыт машинасы', 'Time machine'),
+                    onTap: () => openTimeMachine(context, _l),
                   ),
 
                   if (_l.facts.isNotEmpty) ...[

@@ -30,11 +30,11 @@ void openArchitecture(BuildContext context, Landmark landmark) {
 }
 
 // Открытие машины времени
-void openTimeMachine(BuildContext context) {
+void openTimeMachine(BuildContext context, [Landmark? landmark]) {
   Navigator.push(
     context,
     MaterialPageRoute(
-      builder: (_) => const TimeMachineScreen(),
+      builder: (_) => TimeMachineScreen(landmark: landmark),
     ),
   );
 }
