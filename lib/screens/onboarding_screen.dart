@@ -16,12 +16,17 @@ class OnboardingScreen extends StatefulWidget {
 }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
-  // Заголовки и подписи уже нарисованы в самих картинках.
-  static const _pages = [
-    AssetImage('assets/onbording_1.png'),
-    AssetImage('assets/onbording_2.png'),
-    AssetImage('assets/onbording_3.png'),
-  ];
+  // Заголовки и подписи нарисованы в локализованных картинках.
+  List<AssetImage> _pages = const [];
+
+  List<AssetImage> _localizedPages(int lang) {
+    final suffix = lang == 1 ? '_kk' : lang == 2 ? '_en' : '';
+    return List.generate(
+      3,
+      (i) => AssetImage('assets/onbording_${i + 1}$suffix.png'),
+      growable: false,
+    );
+  }
 
   final _controller = PageController();
   int _page = 0;
@@ -31,6 +36,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _pages = _localizedPages(AppScope.of(context).lang);
     for (final p in _pages) {
       precacheImage(p, context);
     }
