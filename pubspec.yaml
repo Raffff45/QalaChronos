@@ -32,6 +32,8 @@ flutter:
     - assets/3D_models/
     - assets/backgrounds/
     - assets/audio/ru/
+    - assets/audio/en/
+    - assets/audio/kk/
 
 flutter_launcher_icons:
   android: true
